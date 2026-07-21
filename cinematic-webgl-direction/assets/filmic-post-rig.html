@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Filmic Post Rig — drop-in film-look pipeline</title>
+<style>
+  :root { --bg:#0b0e18; --ink:#f2f1ec; --accent:#6c8cff; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--ink); overflow:hidden;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  #scene { position:fixed; inset:0; }
+  #panel { position:fixed; left:20px; bottom:20px; z-index:2; font-size:12px;
+    line-height:1.9; background:rgba(6,8,14,.72); padding:16px 20px;
+    border:1px solid rgba(255,255,255,.08); backdrop-filter:blur(6px); }
+  #panel b { color:var(--accent); }
+  .on  { opacity:1; } .off { opacity:.35; text-decoration:line-through; }
+  #recipe { position:fixed; right:20px; bottom:20px; z-index:2; font-size:12px;
+    opacity:.6; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div id="panel">
+  <b>Toggle ingredients (keys)</b><br>
+  <span id="k1" class="on">[1] bloom</span><br>
+  <span id="k2" class="on">[2] grade (lift/gain/contrast/sat)</span><br>
+  <span id="k3" class="on">[3] grain</span><br>
+  <span id="k4" class="on">[4] vignette</span><br>
+  <span id="k5" class="on">[5] chromatic aberration</span><br>
+  <span id="k6" class="off">[6] letterbox</span><br>
+  <span>[G] cycle grade recipe</span>
+</div>
+<div id="recipe">grade: cold thriller</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BG = 0x0b0e18;
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.FogExp2(BG, 0.05);
+const camera = new THREE.PerspectiveCamera(50, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 2.2, 9);
+
+/* ---------- demo scene: torus + emissive orbs (bloom feed) ---------- */
+scene.add(new THREE.HemisphereLight(0x2a2f45, 0x0a0a12, 0.35));
+const key = new THREE.DirectionalLight(0xffe0b8, 1.8); key.position.set(4,6,3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6c8cff, 3.0); rim.position.set(-3,2,-6); scene.add(rim);
+
+const torus = new THREE.Mesh(new THREE.TorusKnotGeometry(1.2, 0.36, 180, 28),
+  new THREE.MeshStandardMaterial({ color:0x131826, roughness:0.3, metalness:0.75 }));
+torus.position.y = 2.1; scene.add(torus);
+
+const orbs = [];
+for (let i=0;i<5;i++){
+  const o = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16),
+    new THREE.MeshBasicMaterial({ color: i%2 ? 0x9db4ff : 0xffd9a0 }));
+  o.userData.phase = i * 1.26; scene.add(o); orbs.push(o);
+}
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200),
+  new THREE.MeshStandardMaterial({ color:0x0d1020, roughness:0.95 }));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+/* ---------- pipeline: Render → Bloom → Filmic → Output ---------- */
+const FilmicShader = {
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uGrain:{value:0.06},
+    uVignette:{value:0.35}, uCA:{value:1.4}, uLetterbox:{value:0.0},
+    uSat:{value:0.85}, uContrast:{value:1.10},
+    uLift:{value:new THREE.Vector3(0.008,0.012,0.022)},
+    uGain:{value:new THREE.Vector3(0.97,0.99,1.02)},
+    uResolution:{value:new THREE.Vector2(innerWidth,innerHeight)} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform sampler2D tDiffuse;
+    uniform float uTime,uGrain,uVignette,uCA,uLetterbox,uSat,uContrast;
+    uniform vec3 uLift,uGain; uniform vec2 uResolution; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7))+uTime*43.7)*43758.5453); }
+    void main(){
+      vec2 fc = vUv - 0.5; float d = length(fc);
+      vec2 off = fc * d * uCA / uResolution;
+      vec3 col; col.r = texture2D(tDiffuse, vUv+off).r;
+      col.g = texture2D(tDiffuse, vUv).g; col.b = texture2D(tDiffuse, vUv-off).b;
+      col = col * (uGain - uLift) + uLift;
+      col = (col - 0.5) * uContrast + 0.5;
+      float luma = dot(col, vec3(0.2126,0.7152,0.0722));
+      col = mix(vec3(luma), col, uSat);
+      col *= 1.0 - uVignette * smoothstep(0.35, 0.85, d);
+      col += (hash(vUv*uResolution*0.5)-0.5) * uGrain * (0.35+0.65*luma);
+      float lb = step(uLetterbox, vUv.y) * step(vUv.y, 1.0 - uLetterbox);
+      col *= lb;
+      gl_FragColor = vec4(col, 1.0); }`
+};
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight), 0.45, 0.65, 0.8);
+composer.addPass(bloom);
+const filmic = new ShaderPass(FilmicShader);
+composer.addPass(filmic);
+composer.addPass(new OutputPass());
+
+/* ---------- grade recipes (see references/filmic-post.md) ---------- */
+const RECIPES = [
+  { name:'cold thriller', lift:[0.008,0.012,0.022], gain:[0.97,0.99,1.02], sat:0.85, con:1.10 },
+  { name:'kodak warm',    lift:[0.015,0.010,0.006], gain:[1.00,0.98,0.93], sat:0.95, con:1.05 },
+  { name:'neon night',    lift:[0.020,0.006,0.028], gain:[1.00,0.97,1.02], sat:1.05, con:1.12 },
+  { name:'bleach bypass', lift:[0.010,0.010,0.010], gain:[1.00,1.00,1.00], sat:0.55, con:1.20 },
+  { name:'clean premium', lift:[0.006,0.006,0.010], gain:[1.00,1.00,0.99], sat:0.92, con:1.04 },
+];
+let recipeIdx = 0;
+function applyRecipe(){
+  const r = RECIPES[recipeIdx];
+  filmic.uniforms.uLift.value.fromArray(r.lift);
+  filmic.uniforms.uGain.value.fromArray(r.gain);
+  saved.uSat = r.sat; saved.uContrast = r.con;
+  if (state.grade){ filmic.uniforms.uSat.value = r.sat; filmic.uniforms.uContrast.value = r.con; }
+  document.getElementById('recipe').textContent = 'grade: ' + r.name;
+}
+
+/* ---------- toggles ---------- */
+const state = { bloom:true, grade:true, grain:true, vignette:true, ca:true, letterbox:false };
+const saved = { uGrain:0.06, uVignette:0.35, uCA:1.4, uSat:0.85, uContrast:1.10 };
+function sync(){
+  bloom.enabled = state.bloom;
+  filmic.uniforms.uGrain.value    = state.grain    ? saved.uGrain : 0;
+  filmic.uniforms.uVignette.value = state.vignette ? saved.uVignette : 0;
+  filmic.uniforms.uCA.value       = state.ca       ? saved.uCA : 0;
+  filmic.uniforms.uSat.value      = state.grade    ? saved.uSat : 1;
+  filmic.uniforms.uContrast.value = state.grade    ? saved.uContrast : 1;
+  filmic.uniforms.uLetterbox.value= state.letterbox? 0.10 : 0;
+  if (!state.grade){
+    filmic.uniforms.uLift.value.set(0,0,0);
+    filmic.uniforms.uGain.value.set(1,1,1);
+  } else applyRecipe();
+  const map = { k1:'bloom', k2:'grade', k3:'grain', k4:'vignette', k5:'ca', k6:'letterbox' };
+  for (const id in map)
+    document.getElementById(id).className = state[map[id]] ? 'on' : 'off';
+}
+addEventListener('keydown', e => {
+  const keys = { '1':'bloom','2':'grade','3':'grain','4':'vignette','5':'ca','6':'letterbox' };
+  if (keys[e.key]){ state[keys[e.key]] = !state[keys[e.key]]; sync(); }
+  if (e.key.toLowerCase() === 'g'){ recipeIdx = (recipeIdx+1) % RECIPES.length; applyRecipe(); }
+});
+sync();
+
+/* ---------- loop ---------- */
+const clock = new THREE.Clock();
+function frame(){
+  requestAnimationFrame(frame);
+  const t = clock.getElapsedTime(), idle = reduced ? 0 : 1;
+  torus.rotation.y = t * 0.25 * idle; torus.rotation.x = t * 0.11 * idle;
+  orbs.forEach(o => {
+    const p = o.userData.phase;
+    o.position.set(Math.sin(t*0.5*idle+p)*3.2, 2.1+Math.sin(t*0.7*idle+p*2)*1.2, Math.cos(t*0.5*idle+p)*3.2);
+  });
+  camera.position.x = Math.sin(t*0.12)*0.6*idle;
+  camera.lookAt(0, 2.0, 0);
+  filmic.uniforms.uTime.value = reduced ? 1 : t;
+  composer.render();
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  filmic.uniforms.uResolution.value.set(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Monogram Fill Footer — editorial-brand-motion</title>
+<style>
+  :root { --paper:#f2f0eb; --ink:#111111; --accent:#2b48ff; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--paper); color:var(--ink);
+    font-family:'Helvetica Neue',Inter,-apple-system,sans-serif; }
+
+  .filler { min-height:120vh; display:flex; align-items:center; padding:0 6vw; }
+  .filler h1 { font-size:clamp(30px,5vw,72px); letter-spacing:-.02em; max-width:18ch; line-height:1.05; }
+  .filler p { position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+    font-size:11px; letter-spacing:.3em; text-transform:uppercase; opacity:.4; }
+
+  /* ============ THE MONOGRAM FOOTER ============ */
+  footer { min-height:130vh; display:flex; flex-direction:column;
+    justify-content:flex-end; overflow:hidden; }
+  .mono-wrap { display:flex; justify-content:center; padding:0 4vw 4vh;
+    will-change:transform; }
+  .mono-wrap svg { width:min(72vw, 900px); height:auto; overflow:visible; }
+
+  .legal { display:flex; justify-content:space-between; padding:0 4vw 26px;
+    font-size:12px; letter-spacing:.18em; text-transform:uppercase; opacity:.5; }
+</style>
+</head>
+<body>
+
+<section class="filler">
+  <h1>Scroll down. The monogram fills as you approach, spins with your scroll speed, and never stops breathing.</h1>
+  <p>Scroll</p>
+</section>
+
+<footer>
+  <div class="mono-wrap" id="monoWrap">
+    <!-- CHANGE THE LETTERS: edit the two <text> pairs below (outline + fill).
+         font-size/spacing tuned for 2 letters; for 3, drop font-size ~30%. -->
+    <svg viewBox="0 0 900 420" role="img" aria-label="KH monogram">
+      <defs>
+        <!-- liquid surface: a wavy path clipping the filled copy; JS animates it -->
+        <clipPath id="liquidClip"><path id="liquidPath" d=""/></clipPath>
+      </defs>
+      <g font-family="'Helvetica Neue',Inter,sans-serif" font-weight="700"
+         font-size="400" letter-spacing="-15">
+        <!-- outline layer (always visible) -->
+        <text x="450" y="345" text-anchor="middle" fill="none"
+              stroke="var(--ink)" stroke-width="3">KH</text>
+        <!-- fill layer (revealed by the rising liquid) -->
+        <text x="450" y="345" text-anchor="middle" fill="var(--accent)"
+              clip-path="url(#liquidClip)">KH</text>
+      </g>
+    </svg>
+  </div>
+  <div class="legal"><span>©2026 Your Studio</span><span>All rights reserved</span></div>
+</footer>
+
+<script>
+/* ============ TUNING ============ */
+const T = {
+  waveAmp: 10,        // liquid wave height (px in SVG space)
+  waveLen: 160,       // wavelength
+  waveSpeed: 1.6,     // wave travel speed
+  fillEase: p => 1 - Math.pow(1 - p, 3),   // easeOutCubic on scroll progress
+  rotMax: 10,         // max degrees of scroll-velocity tilt
+  rotStiff: 0.08, rotDamp: 0.90,           // spring on the tilt
+  bobAmp: 8, bobFreq: 0.7,                 // idle breathing (px / Hz-ish)
+};
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const wrap  = document.getElementById('monoWrap');
+const path  = document.getElementById('liquidPath');
+const svg   = wrap.querySelector('svg');
+const VB_W = 900, VB_H = 420;
+
+/* fill progress: 0 when the footer enters the viewport, 1 when fully in view */
+function fillProgress() {
+  const r = document.querySelector('footer').getBoundingClientRect();
+  const total = r.height + innerHeight * 0.2;
+  const seen  = innerHeight - r.top;
+  return Math.min(Math.max(seen / total, 0), 1);
+}
+
+/* scroll-velocity tracking */
+let lastY = scrollY, scrollVel = 0;
+addEventListener('scroll', () => {
+  scrollVel += (scrollY - lastY);
+  lastY = scrollY;
+}, { passive: true });
+
+/* spring state for the tilt */
+let rot = 0, rotVel = 0;
+
+let t0 = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const t = (now - t0) / 1000;
+
+  /* 1. LIQUID FILL — wavy clip path whose surface height = eased progress */
+  const p = reduceMotion ? 1 : T.fillEase(fillProgress());
+  const surfaceY = VB_H - p * (VB_H + T.waveAmp * 2);
+  let d = `M 0 ${VB_H + 50} L 0 ${surfaceY}`;
+  for (let x = 0; x <= VB_W; x += 20) {
+    const y = surfaceY + Math.sin((x / T.waveLen) * Math.PI * 2 + t * T.waveSpeed) * T.waveAmp;
+    d += ` L ${x} ${y.toFixed(1)}`;
+  }
+  d += ` L ${VB_W} ${VB_H + 50} Z`;
+  path.setAttribute('d', d);
+
+  /* 2. SCROLL-VELOCITY TILT — spring toward velocity, decay to 0 */
+  if (!reduceMotion) {
+    const target = Math.max(-T.rotMax, Math.min(T.rotMax, scrollVel * 0.25));
+    rotVel += (target - rot) * T.rotStiff;
+    rotVel *= T.rotDamp;
+    rot += rotVel;
+    scrollVel *= 0.85; // velocity decays so the tilt settles
+
+    /* 3. IDLE BOB — it breathes even when you don't scroll */
+    const bob = Math.sin(t * T.bobFreq * Math.PI) * T.bobAmp;
+    wrap.style.transform = `translateY(${bob.toFixed(1)}px) rotate(${rot.toFixed(2)}deg)`;
+  }
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

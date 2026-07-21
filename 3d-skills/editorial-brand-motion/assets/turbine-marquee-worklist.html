@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Turbine Marquee Work List — editorial-brand-motion</title>
+<style>
+  :root {
+    --paper:#f2f0eb; --ink:#111111; --accent:#2b48ff;
+    --row-h:clamp(84px, 12vw, 150px);
+    --spin-speed:2.4s;      /* one full glyph rotation — slower = more elegant */
+    --marquee-speed:90;     /* px per second, set in JS via this var */
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--paper); color:var(--ink);
+    font-family:'Helvetica Neue',Inter,-apple-system,sans-serif; }
+
+  header { padding:8vh 5vw 6vh; }
+  header p { font-size:13px; letter-spacing:.25em; text-transform:uppercase; opacity:.5; margin-bottom:14px; }
+  header h1 { font-size:clamp(30px,4.5vw,58px); letter-spacing:-.02em; max-width:22ch; line-height:1.05; }
+
+  /* ============ THE WORK LIST ============ */
+  .worklist { border-top:1px solid rgba(0,0,0,.15); }
+  .row { position:relative; display:block; height:var(--row-h);
+    border-bottom:1px solid rgba(0,0,0,.15); overflow:hidden;
+    text-decoration:none; color:var(--ink); }
+
+  /* resting state: name + index */
+  .row .rest { position:absolute; inset:0; display:flex; align-items:center;
+    justify-content:space-between; padding:0 5vw;
+    transition:opacity .25s ease, transform .35s cubic-bezier(.3,.8,.3,1); }
+  .row .rest .name { font-size:clamp(26px,4vw,54px); font-weight:600; letter-spacing:-.02em; }
+  .row .rest .meta { font-size:12px; letter-spacing:.25em; text-transform:uppercase; opacity:.45; }
+
+  /* hover state: inverted band with the spinning-asterisk marquee */
+  .row .band { position:absolute; inset:0; background:var(--ink); color:var(--paper);
+    display:flex; align-items:center; overflow:hidden;
+    transform:translateY(101%); transition:transform .45s cubic-bezier(.65,0,.35,1); }
+  .row:hover .band, .row:focus-visible .band { transform:translateY(0); }
+  .row:hover .rest { opacity:0; transform:translateY(-18%); }
+
+  .track { display:flex; align-items:center; gap:2.2vw; white-space:nowrap;
+    will-change:transform; padding-left:2.2vw; }
+  .track .name { font-size:clamp(26px,4vw,54px); font-weight:600; letter-spacing:-.02em; }
+
+  /* THE WIND TURBINE — a spinning asterisk glyph.
+     Swap the inner SVG for any brand mark; rotation does the rest. */
+  .turbine { width:clamp(26px,3.2vw,44px); height:clamp(26px,3.2vw,44px); flex:none;
+    animation:spin var(--spin-speed) linear infinite; }
+  .turbine svg { width:100%; height:100%; display:block; fill:currentColor; }
+  .row:hover .turbine { animation-duration:calc(var(--spin-speed) * .45); } /* rotors speed up on hover */
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  footer { padding:10vh 5vw; font-size:13px; opacity:.5; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .turbine { animation:none; }
+    .track { transform:none !important; }
+    .row .band { transition:none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <p>Selected work</p>
+  <h1>Hover a row. The rotors start turning.</h1>
+</header>
+
+<!-- Each row: data-label feeds the marquee. Duplicate rows freely. -->
+<nav class="worklist" aria-label="Selected projects">
+  <a class="row" href="#" data-label="Scania"><div class="rest"><span class="name">Scania</span><span class="meta">View brand</span></div><div class="band" aria-hidden="true"><div class="track"></div></div></a>
+  <a class="row" href="#" data-label="Bungie"><div class="rest"><span class="name">Bungie</span><span class="meta">View brand</span></div><div class="band" aria-hidden="true"><div class="track"></div></div></a>
+  <a class="row" href="#" data-label="Zalando"><div class="rest"><span class="name">Zalando</span><span class="meta">View brand</span></div><div class="band" aria-hidden="true"><div class="track"></div></div></a>
+  <a class="row" href="#" data-label="Nike"><div class="rest"><span class="name">Nike</span><span class="meta">View brand</span></div><div class="band" aria-hidden="true"><div class="track"></div></div></a>
+  <a class="row" href="#" data-label="Bob Beauté"><div class="rest"><span class="name">Bob Beauté</span><span class="meta">View brand</span></div><div class="band" aria-hidden="true"><div class="track"></div></div></a>
+</nav>
+
+<footer>Swap the asterisk SVG inside <code>#glyph-template</code> for any brand mark — star, flower, custom logo. The spin sells the turbine.</footer>
+
+<!-- The rotor glyph. An 8-blade asterisk reads most like a turbine. -->
+<template id="glyph-template">
+  <span class="turbine" aria-hidden="true"><svg viewBox="0 0 100 100">
+    <g>
+      <rect x="46" y="4" width="8" height="92" rx="4"/>
+      <rect x="46" y="4" width="8" height="92" rx="4" transform="rotate(45 50 50)"/>
+      <rect x="46" y="4" width="8" height="92" rx="4" transform="rotate(90 50 50)"/>
+      <rect x="46" y="4" width="8" height="92" rx="4" transform="rotate(135 50 50)"/>
+    </g>
+  </svg></span>
+</template>
+
+<script>
+/* ============ MARQUEE ENGINE ============
+   Fills each row's track with [glyph, name, glyph, glyph, name, …] until it's
+   at least 2× the row width, then scrolls it at a constant px/s so every row
+   moves at the same speed regardless of content length. */
+const SPEED = 90; // px per second
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const glyphTpl = document.getElementById('glyph-template');
+
+document.querySelectorAll('.row').forEach(row => {
+  const track = row.querySelector('.track');
+  const label = row.dataset.label;
+
+  // one content unit: glyph + name + glyph  (tweak the pattern freely)
+  function unit() {
+    const frag = document.createDocumentFragment();
+    frag.appendChild(glyphTpl.content.cloneNode(true));
+    const n = document.createElement('span');
+    n.className = 'name'; n.textContent = label;
+    frag.appendChild(n);
+    frag.appendChild(glyphTpl.content.cloneNode(true));
+    return frag;
+  }
+  // fill to 2× viewport width for a seamless loop
+  do { track.appendChild(unit()); } while (track.scrollWidth < innerWidth * 2);
+
+  if (reduceMotion) return;
+
+  // scroll only while hovered — saves CPU, and the "start" is part of the charm
+  let x = 0, raf = null, last = 0, half = 0;
+  function step(t) {
+    if (!last) last = t;
+    const dt = (t - last) / 1000; last = t;
+    x -= SPEED * dt;
+    if (!half) half = track.scrollWidth / 2;
+    if (-x >= half) x += half;               // seamless wrap
+    track.style.transform = `translateX(${x}px)`;
+    raf = requestAnimationFrame(step);
+  }
+  row.addEventListener('pointerenter', () => { last = 0; raf = requestAnimationFrame(step); });
+  row.addEventListener('pointerleave', () => cancelAnimationFrame(raf));
+  // keyboard users get the animation too
+  row.addEventListener('focus', () => { last = 0; raf = requestAnimationFrame(step); });
+  row.addEventListener('blur', () => cancelAnimationFrame(raf));
+});
+</script>
+</body>
+</html>

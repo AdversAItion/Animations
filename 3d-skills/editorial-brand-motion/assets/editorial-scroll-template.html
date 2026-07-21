@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Editorial Scroll — editorial-brand-motion</title>
+<style>
+  :root { --paper:#efece6; --ink:#151515; --accent:#e04a1f; --line:rgba(0,0,0,.14); }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { background:var(--paper); color:var(--ink);
+    font-family:'Helvetica Neue',Inter,-apple-system,sans-serif; }
+  a { color:inherit; text-decoration:none; }
+  .label { font-size:11px; letter-spacing:.28em; text-transform:uppercase; opacity:.5; }
+
+  /* ---- top bar: logo · nav · LIVE clock ---- */
+  .bar { position:fixed; top:0; left:0; right:0; z-index:10; display:flex;
+    justify-content:space-between; align-items:center; padding:16px 4vw;
+    mix-blend-mode:difference; color:#fff; font-size:13px; }
+  .bar .clock::before { content:"●"; color:#4cff6a; margin-right:8px; font-size:9px;
+    animation:blink 2s infinite; }
+  @keyframes blink { 50% { opacity:.25; } }
+  .bar button { background:none; border:none; color:inherit; font:inherit; cursor:pointer; }
+
+  /* ---- statement hero ---- */
+  .hero { min-height:96vh; display:flex; align-items:flex-end; padding:0 4vw 8vh; }
+  .hero h1 { font-size:clamp(34px,5.6vw,86px); letter-spacing:-.03em; line-height:1.02;
+    max-width:20ch; font-weight:600; }
+  .hero h1 em { font-style:normal; color:var(--accent); }
+
+  /* ---- project grid: media tiles that come alive on hover ---- */
+  .projects { padding:4vh 4vw 8vh; }
+  .projects .head { display:flex; justify-content:space-between; align-items:baseline;
+    border-top:1px solid var(--line); padding:18px 0 34px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr)); gap:3.5vw 2.5vw; }
+  .card .media { position:relative; aspect-ratio:16/10; overflow:hidden;
+    border-radius:2px; background:var(--ink); }
+  /* stand-in for a hover-play video: an animated gradient that only runs on hover.
+     In production: <video muted loop playsinline preload="none"> played on pointerenter. */
+  .card .media::before { content:""; position:absolute; inset:-40%;
+    background:conic-gradient(from 0deg, #1a1a1a, var(--accent), #1a1a1a 60%);
+    opacity:.85; animation:swirl 7s linear infinite paused; }
+  .card:hover .media::before { animation-play-state:running; }
+  .card .media::after { content:""; position:absolute; inset:0;
+    background:linear-gradient(to top, rgba(0,0,0,.35), transparent 45%); }
+  @keyframes swirl { to { transform:rotate(360deg); } }
+  .card .media .mark { position:absolute; inset:0; display:grid; place-items:center;
+    color:var(--paper); font-weight:700; font-size:clamp(28px,3vw,44px); letter-spacing:-.02em;
+    transition:transform .5s cubic-bezier(.2,.8,.2,1); }
+  .card:hover .media .mark { transform:scale(1.06); }
+  .card .info { display:flex; justify-content:space-between; align-items:baseline; padding:14px 2px 0; }
+  .card .info h3 { font-size:clamp(19px,1.8vw,26px); letter-spacing:-.01em; font-weight:600; }
+  .card .tags { display:flex; gap:8px; }
+  .card .tags span { font-size:11px; letter-spacing:.12em; text-transform:uppercase;
+    border:1px solid var(--line); border-radius:999px; padding:4px 10px; opacity:.65; }
+
+  /* ---- newsfeed: dense ticker rows, hover slides them ---- */
+  .news { padding:0 4vw 10vh; }
+  .news .head { border-top:1px solid var(--line); padding:18px 0 10px;
+    display:flex; justify-content:space-between; }
+  .news a.item { display:grid; grid-template-columns:1fr auto auto; gap:3vw;
+    align-items:baseline; padding:16px 0; border-bottom:1px solid var(--line);
+    transition:padding-left .35s cubic-bezier(.2,.8,.2,1); }
+  .news a.item:hover { padding-left:1.6vw; }
+  .news a.item:hover .t { color:var(--accent); }
+  .news .t { font-size:clamp(17px,1.6vw,23px); font-weight:600; letter-spacing:-.01em;
+    transition:color .25s; }
+  .news .cat, .news .date { font-size:11px; letter-spacing:.2em; text-transform:uppercase; opacity:.5; }
+
+  /* ---- big manifesto section ---- */
+  .manifesto { padding:14vh 4vw; border-top:1px solid var(--line); }
+  .manifesto h2 { font-size:clamp(26px,3.6vw,54px); letter-spacing:-.02em;
+    line-height:1.15; max-width:28ch; font-weight:600; text-wrap:balance; }
+
+  /* ---- footer with marquee ---- */
+  footer { border-top:1px solid var(--line); overflow:hidden; }
+  .marquee { display:flex; white-space:nowrap; padding:5vh 0; will-change:transform; }
+  .marquee span { font-size:clamp(48px,9vw,130px); font-weight:700; letter-spacing:-.03em;
+    padding-right:6vw; }
+  .foot-meta { display:flex; justify-content:space-between; padding:0 4vw 30px; }
+
+  /* ---- overlay panel (Contact / Approach — Kiln's layered panels) ---- */
+  .panel { position:fixed; inset:0; z-index:20; background:var(--ink); color:var(--paper);
+    padding:12vh 6vw; transform:translateY(102%);
+    transition:transform .6s cubic-bezier(.7,0,.25,1); }
+  .panel.open { transform:translateY(0); }
+  .panel h2 { font-size:clamp(30px,4.5vw,64px); letter-spacing:-.02em; margin:22px 0 26px; }
+  .panel p { max-width:52ch; line-height:1.65; opacity:.75; font-size:clamp(15px,1.3vw,18px); }
+  .panel .close { position:absolute; top:22px; right:4vw; background:none; border:none;
+    color:inherit; font-size:13px; letter-spacing:.2em; text-transform:uppercase; cursor:pointer; }
+
+  /* ---- scroll reveal ---- */
+  .reveal { opacity:0; transform:translateY(26px);
+    transition:opacity .7s ease, transform .7s cubic-bezier(.2,.8,.2,1); }
+  .reveal.in { opacity:1; transform:none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity:1; transform:none; transition:none; }
+    .marquee { transform:none !important; }
+    .card .media::before { animation:none; }
+    html { scroll-behavior:auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <a href="#"><strong>Your Studio</strong></a>
+  <nav style="display:flex;gap:26px;">
+    <a href="#projects">Projects</a><a href="#news">News</a>
+    <button data-panel>Contact</button>
+  </nav>
+  <span class="clock" id="clock">—</span>
+</div>
+
+<section class="hero">
+  <h1 class="reveal">A design studio creating <em>lifeful</em> brands that resonate with the world we live in.</h1>
+</section>
+
+<section class="projects" id="projects">
+  <div class="head reveal"><span class="label">Featured projects</span><a class="label" href="#">View all</a></div>
+  <div class="grid">
+    <a class="card reveal" href="#"><div class="media"><div class="mark">Fellowkids</div></div>
+      <div class="info"><h3>Fellowkids</h3><div class="tags"><span>Gaming</span><span>25</span></div></div></a>
+    <a class="card reveal" href="#"><div class="media"><div class="mark">ITV</div></div>
+      <div class="info"><h3>ITV</h3><div class="tags"><span>Culture</span><span>25</span></div></div></a>
+    <a class="card reveal" href="#"><div class="media"><div class="mark">Vinted</div></div>
+      <div class="info"><h3>Vinted</h3><div class="tags"><span>Fashion</span><span>25</span></div></div></a>
+    <a class="card reveal" href="#"><div class="media"><div class="mark">Mayda</div></div>
+      <div class="info"><h3>Mayda</h3><div class="tags"><span>Tech</span><span>24</span></div></div></a>
+  </div>
+</section>
+
+<section class="news" id="news">
+  <div class="head reveal"><span class="label">Recent news</span><a class="label" href="#">View all</a></div>
+  <a class="item reveal" href="#"><span class="t">Vinted rebrand selected in The Design Week 25</span><span class="cat">Feature</span><span class="date">Dec 25</span></a>
+  <a class="item reveal" href="#"><span class="t">How we built an esports brand that behaves like its audience</span><span class="cat">Press</span><span class="date">Oct 25</span></a>
+  <a class="item reveal" href="#"><span class="t">Stripping ITV's identity back to its centre</span><span class="cat">Feature</span><span class="date">Sep 25</span></a>
+  <a class="item reveal" href="#"><span class="t">Ranked No. 3 design studio globally, D&AD Annual</span><span class="cat">Award</span><span class="date">Oct 24</span></a>
+</section>
+
+<section class="manifesto">
+  <h2 class="reveal">We partner with those who wish to stand out and stand for something — to create work that connects today and has the emotional durability to last a lifetime.</h2>
+</section>
+
+<footer>
+  <div class="marquee" id="marquee" aria-hidden="true"></div>
+  <div class="foot-meta"><span class="label">©2026 Your Studio</span><span class="label">Somewhere on Earth</span></div>
+</footer>
+
+<div class="panel" id="panel" aria-hidden="true">
+  <button class="close" data-close>Close ✕</button>
+  <p class="label">Contact</p>
+  <h2>Let's make something that outlives the trend cycle.</h2>
+  <p>We're always on the lookout for ambitious partners, thinkers and creatives. Replace this panel's content freely — it's the layered-overlay pattern: the page stays where it is, the panel slides over it.</p>
+</div>
+
+<script>
+/* ---- live clock (the "studio is alive" touch) ---- */
+const clock = document.getElementById('clock');
+function tick() {
+  const d = new Date();
+  clock.textContent = d.toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+}
+tick(); setInterval(tick, 10_000);
+
+/* ---- staggered scroll reveals ---- */
+const io = new IntersectionObserver(entries => {
+  entries.forEach((e, i) => {
+    if (e.isIntersecting) {
+      e.target.style.transitionDelay = `${(i % 4) * 80}ms`; // stagger siblings
+      e.target.classList.add('in');
+      io.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+/* ---- footer marquee: constant px/s, seamless ---- */
+const mq = document.getElementById('marquee');
+const WORDS = ['Your Studio', '✳', 'Brand', '✳', 'Motion', '✳', 'Digital', '✳'];
+function fillMarquee() {
+  mq.innerHTML = '';
+  do { WORDS.forEach(w => { const s = document.createElement('span'); s.textContent = w; mq.appendChild(s); }); }
+  while (mq.scrollWidth < innerWidth * 2);
+}
+fillMarquee();
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  let x = 0, last = 0;
+  (function mstep(t){
+    requestAnimationFrame(mstep);
+    if (!last) last = t;
+    const dt = (t - last) / 1000; last = t;
+    x -= 70 * dt;                               // 70 px/s
+    const half = mq.scrollWidth / 2;
+    if (-x >= half) x += half;
+    mq.style.transform = `translateX(${x}px)`;
+  })(0);
+}
+
+/* ---- overlay panel ---- */
+const panel = document.getElementById('panel');
+document.querySelectorAll('[data-panel]').forEach(b =>
+  b.addEventListener('click', () => { panel.classList.add('open'); panel.setAttribute('aria-hidden','false'); }));
+panel.querySelector('[data-close]').addEventListener('click', () => {
+  panel.classList.remove('open'); panel.setAttribute('aria-hidden','true'); });
+addEventListener('keydown', e => { if (e.key === 'Escape') panel.classList.remove('open'); });
+</script>
+</body>
+</html>

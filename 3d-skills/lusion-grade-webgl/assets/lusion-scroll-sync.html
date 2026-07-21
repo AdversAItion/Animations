@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scroll World — Lusion-grade template</title>
+<style>
+  :root { --bg:#0c0c0e; --ink:#f4f2ee; --accent:#ffb23e; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--ink);
+    font-family:Inter,-apple-system,'Helvetica Neue',sans-serif; }
+  #scene { position:fixed; inset:0; z-index:0; }
+
+  section { position:relative; z-index:1; min-height:100vh; display:flex;
+    align-items:center; padding:0 8vw; }
+  section:nth-child(even) { justify-content:flex-end; }
+  .block { max-width:34rem; }
+  .num { font-size:12px; letter-spacing:.35em; color:var(--accent); margin-bottom:16px; }
+  h2 { font-size:clamp(34px,5.5vw,72px); letter-spacing:-.03em; line-height:1.02; margin-bottom:20px; }
+  p  { font-size:clamp(15px,1.3vw,18px); line-height:1.65; opacity:.65; }
+
+  /* the invisible anchor the 3D object flies to — position it anywhere in the layout */
+  .anchor { position:absolute; width:38vw; height:38vw; max-width:560px; max-height:560px;
+    pointer-events:none; }
+  section:nth-child(odd)  .anchor { right:6vw;  top:50%; transform:translateY(-50%); }
+  section:nth-child(even) .anchor { left:6vw;   top:50%; transform:translateY(-50%); }
+
+  .hint { position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+    font-size:11px; letter-spacing:.3em; text-transform:uppercase; opacity:.4; z-index:2; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<!-- Each section owns an .anchor; the 3D object springs between them on scroll.
+     data-color / data-shape drive the object's per-section state. -->
+<section data-color="#f4f2ee" data-mesh="0">
+  <div class="anchor"></div>
+  <div class="block">
+    <p class="num">01 — Native scroll</p>
+    <h2>The page scrolls. The object follows.</h2>
+    <p>No scroll-jacking. The browser scrolls normally — WebGL just watches the DOM and springs the object toward each section's anchor. This is the pattern Lusion open-sourced.</p>
+  </div>
+</section>
+
+<section data-color="#ffb23e" data-mesh="1">
+  <div class="anchor"></div>
+  <div class="block">
+    <p class="num">02 — Per-section state</p>
+    <h2>It transforms as it travels.</h2>
+    <p>Color, shape and rotation morph per section — lerped, never snapped. The object tells the story of the page.</p>
+  </div>
+</section>
+
+<section data-color="#6cb8ff" data-mesh="2">
+  <div class="anchor"></div>
+  <div class="block">
+    <p class="num">03 — Real content</p>
+    <h2>Text stays HTML.</h2>
+    <p>Selectable, SEO-visible, accessible. WebGL is a layer of atmosphere, not a replacement for the document.</p>
+  </div>
+</section>
+
+<section data-color="#ff5c8a" data-mesh="0">
+  <div class="anchor"></div>
+  <div class="block">
+    <p class="num">04 — Your turn</p>
+    <h2>Swap the shape. Ship it.</h2>
+    <p>Replace the primitive with your glTF model, restyle the sections, and this becomes a product page, portfolio, or case study.</p>
+  </div>
+</section>
+
+<p class="hint">Scroll</p>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isCoarse = matchMedia('(pointer: coarse)').matches;
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isCoarse ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 0, 10);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+/* ---- the traveling object: 3 swappable geometries in one group ---- */
+const mat = new THREE.MeshStandardMaterial({ color:'#f4f2ee', roughness:0.15, metalness:0.1, envMapIntensity:1.2 });
+const meshes = [
+  new THREE.Mesh(new THREE.TorusKnotGeometry(0.9, 0.3, 200, 32), mat),
+  new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 0), mat),
+  new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.42, 32, 100), mat),
+];
+const group = new THREE.Group();
+meshes.forEach((m, i) => { m.visible = i === 0; group.add(m); });
+scene.add(group);
+
+/* ---- screen rect → world position at z=0 ---- */
+function rectToWorld(el) {
+  const r = el.getBoundingClientRect();
+  const cx = (r.left + r.width/2) / innerWidth * 2 - 1;
+  const cy = -((r.top + r.height/2) / innerHeight * 2 - 1);
+  const dist = camera.position.z;
+  const vh = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov/2)) * dist;
+  const vw = vh * camera.aspect;
+  // world-space radius of the anchor box → drives scale
+  const worldR = (r.width / innerWidth) * vw * 0.5;
+  return { pos: new THREE.Vector3(cx * vw/2, cy * vh/2, 0), radius: worldR };
+}
+
+/* ---- sections & state ---- */
+const sections = [...document.querySelectorAll('section')].map(s => ({
+  el: s,
+  anchor: s.querySelector('.anchor'),
+  color: new THREE.Color(s.dataset.color),
+  meshIndex: +s.dataset.mesh,
+}));
+
+// which section is closest to viewport center?
+function activeSection() {
+  let best = sections[0], bestD = Infinity;
+  for (const s of sections) {
+    const r = s.el.getBoundingClientRect();
+    const d = Math.abs(r.top + r.height/2 - innerHeight/2);
+    if (d < bestD) { bestD = d; best = s; }
+  }
+  return best;
+}
+
+/* ---- springs ---- */
+const pos = new THREE.Vector3(0, -6, 0);   // intro: rises from below
+const vel = new THREE.Vector3();
+let scale = 0.001, scaleVel = 0;
+let currentMesh = 0;
+
+const mouse = { x:0, y:0, sx:0, sy:0 };
+addEventListener('pointermove', e => {
+  mouse.x = e.clientX/innerWidth*2-1; mouse.y = -(e.clientY/innerHeight*2-1);
+});
+
+const clock = new THREE.Clock();
+function loop() {
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 1/30);
+  const k = dt * 60;
+  const t = clock.elapsedTime;
+
+  const active = activeSection();
+  const { pos: target, radius } = rectToWorld(active.anchor);
+
+  // position spring
+  vel.addScaledVector(target.clone().sub(pos), 0.045 * k);
+  vel.multiplyScalar(Math.pow(0.90, k));
+  pos.addScaledVector(vel, k);
+  group.position.copy(pos);
+  if (!reduceMotion) group.position.y += Math.sin(t * 0.6) * 0.08; // idle drift
+
+  // scale spring (shrinks mid-travel via velocity → feels like effort)
+  const targetScale = Math.max(radius / 1.4, 0.4) * (1 - Math.min(vel.length() * 0.35, 0.35));
+  scaleVel += (targetScale - scale) * 0.06 * k;
+  scaleVel *= Math.pow(0.88, k);
+  scale += scaleVel * k;
+  group.scale.setScalar(scale);
+
+  // color lerp — never snap
+  mat.color.lerp(active.color, 1 - Math.pow(0.94, k));
+
+  // mesh swap with a spin "pop" when crossing sections
+  if (active.meshIndex !== currentMesh) {
+    currentMesh = active.meshIndex;
+    meshes.forEach((m, i) => m.visible = i === currentMesh);
+    vel.y += 0.06; scaleVel -= 0.04; // little kick sells the swap
+  }
+
+  // rotation: constant slow spin + travel velocity influence + mouse tilt
+  mouse.sx += (mouse.x - mouse.sx) * 0.05; mouse.sy += (mouse.y - mouse.sy) * 0.05;
+  group.rotation.y += (0.25 + vel.length() * 1.5) * dt;
+  group.rotation.x += (mouse.sy * 0.4 - group.rotation.x) * 0.04 + vel.length() * dt;
+  group.rotation.z += (-mouse.sx * 0.2 - group.rotation.z) * 0.04;
+
+  renderer.render(scene, camera);
+}
+renderer.compileAsync(scene, camera).then(loop);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

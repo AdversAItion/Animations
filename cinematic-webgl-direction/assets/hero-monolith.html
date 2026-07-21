@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hero Monolith — cinematic staging template</title>
+<style>
+  :root { --bg:#0b0e18; --ink:#f2f1ec; --accent:#6c8cff; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--ink); overflow:hidden;
+    font-family:Inter,-apple-system,'Helvetica Neue',sans-serif; }
+  #scene { position:fixed; inset:0; z-index:0; }
+  header { position:fixed; top:0; left:0; right:0; z-index:2; display:flex;
+    justify-content:space-between; padding:28px 4vw; font-size:12px;
+    letter-spacing:.3em; text-transform:uppercase; opacity:.7; }
+  .title { position:fixed; left:6vw; bottom:10vh; z-index:2; max-width:44rem; }
+  .title .kicker { font-size:11px; letter-spacing:.4em; text-transform:uppercase;
+    color:var(--accent); margin-bottom:16px; }
+  .title h1 { font-size:clamp(40px,7vw,104px); line-height:0.98; letter-spacing:-.035em; }
+  .title p { margin-top:18px; font-size:clamp(14px,1.2vw,17px); line-height:1.6;
+    opacity:.55; max-width:30rem; }
+  .hint { position:fixed; right:4vw; bottom:5vh; z-index:2; font-size:10px;
+    letter-spacing:.35em; text-transform:uppercase; opacity:.35;
+    writing-mode:vertical-rl; }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<header><span>Monolith™</span><span>Menu</span></header>
+<div class="title">
+  <div class="kicker">Forty years of building</div>
+  <h1>Presence,<br>engineered.</h1>
+  <p>Move your cursor across the object — the reveal light uncovers its surface. Replace copy, palette, and the mark per client.</p>
+</div>
+<div class="hint">Move the cursor</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const BG = 0x0b0e18;
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.FogExp2(BG, 0.06);
+
+const camera = new THREE.PerspectiveCamera(46, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0.4, 1.9, 9.5);
+const lookTarget = new THREE.Vector3(0, 2.1, 0);
+
+/* ---------- lights ---------- */
+scene.add(new THREE.HemisphereLight(0x2a2f45, 0x0a0a12, 0.3));
+const key = new THREE.DirectionalLight(0xffe0b8, 1.6); key.position.set(5,7,3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6c8cff, 3.4); rim.position.set(-4,3,-7); scene.add(rim);
+const reveal = new THREE.PointLight(0x88aaff, 0, 8, 2); scene.add(reveal); // mouse-reveal
+
+/* ---------- monolith: paneled slab with emissive seams ---------- */
+const mono = new THREE.Group();
+const panelMat = new THREE.MeshStandardMaterial({ color:0x121623, roughness:0.42,
+  metalness:0.65, flatShading:true });
+// stacked, slightly offset panels create the surface detail the reveal light needs
+for (let i=0;i<7;i++){
+  const h = 0.62, p = new THREE.Mesh(new THREE.BoxGeometry(1.5 - i*0.02, h, 0.9 - i*0.015), panelMat);
+  p.position.y = 0.35 + i*(h+0.035);
+  p.rotation.y = (i%2 ? 1 : -1) * 0.015;
+  mono.add(p);
+  // emissive seam between panels
+  if (i < 6){
+    const seam = new THREE.Mesh(new THREE.BoxGeometry(1.42 - i*0.02, 0.012, 0.82 - i*0.015),
+      new THREE.MeshBasicMaterial({ color:0x9db4ff }));
+    seam.position.y = 0.35 + i*(h+0.035) + h/2 + 0.0175;
+    mono.add(seam);
+  }
+}
+scene.add(mono);
+
+/* ---------- floor: cheap "reflection" (flipped clone) + gradient veil ---------- */
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(220,220),
+  new THREE.MeshStandardMaterial({ color:0x0c0f1c, roughness:0.9 }));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
+
+const refl = mono.clone(true);
+refl.scale.y = -1; refl.position.y = 0;
+refl.traverse(o => { if (o.isMesh){ o.material = o.material.clone();
+  o.material.transparent = true; o.material.opacity = 0.10; o.material.depthWrite = false; }});
+scene.add(refl);
+
+const veilTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'), r = g.createRadialGradient(256,256,40,256,256,256);
+  const bg = '11,14,24'; r.addColorStop(0, `rgba(${bg},0)`); r.addColorStop(1, `rgba(${bg},1)`);
+  g.fillStyle = r; g.fillRect(0,0,512,512); return new THREE.CanvasTexture(c); })();
+const veil = new THREE.Mesh(new THREE.PlaneGeometry(30,30),
+  new THREE.MeshBasicMaterial({ map:veilTex, transparent:true, depthWrite:false }));
+veil.rotation.x = -Math.PI/2; veil.position.y = 0.02; scene.add(veil);
+
+/* ---------- god-ray cone with length/rim alpha falloff ---------- */
+const coneMat = new THREE.ShaderMaterial({
+  transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide,
+  uniforms:{ uColor:{value:new THREE.Color(0xbfd0ff)}, uOpacity:{value:0.07} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`uniform vec3 uColor; uniform float uOpacity; varying vec2 vUv;
+    void main(){
+      float len = smoothstep(0.0,0.35,vUv.y) * (1.0-smoothstep(0.6,1.0,vUv.y));
+      gl_FragColor = vec4(uColor, uOpacity * len); }`
+});
+const cone = new THREE.Mesh(new THREE.ConeGeometry(3.6, 12, 48, 1, true), coneMat);
+cone.position.set(-3, 6.5, -5);
+cone.lookAt(mono.position.clone().setY(2)); cone.rotateX(Math.PI/2);
+scene.add(cone);
+
+/* ---------- dust ---------- */
+const N = 260, dpos = new Float32Array(N*3), dspd = new Float32Array(N);
+for (let i=0;i<N;i++){ dpos.set([(Math.random()-.5)*24, Math.random()*9, (Math.random()-.5)*24], i*3);
+  dspd[i] = 0.08 + Math.random()*0.28; }
+const dg = new THREE.BufferGeometry();
+dg.setAttribute('position', new THREE.BufferAttribute(dpos,3));
+scene.add(new THREE.Points(dg, new THREE.PointsMaterial({ color:0x8fa3ff, size:0.032,
+  transparent:true, opacity:0.5, blending:THREE.AdditiveBlending, depthWrite:false })));
+
+/* ---------- post ---------- */
+const FilmicShader = {
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uGrain:{value:0.05},
+    uVignette:{value:0.38}, uCA:{value:1.1}, uSat:{value:0.9}, uContrast:{value:1.07},
+    uLift:{value:new THREE.Vector3(0.010,0.010,0.022)},
+    uGain:{value:new THREE.Vector3(1.0,0.99,0.97)},
+    uResolution:{value:new THREE.Vector2(innerWidth,innerHeight)} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform sampler2D tDiffuse; uniform float uTime,uGrain,uVignette,uCA,uSat,uContrast;
+    uniform vec3 uLift,uGain; uniform vec2 uResolution; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7))+uTime*43.7)*43758.5453); }
+    void main(){
+      vec2 fc = vUv - 0.5; float d = length(fc);
+      vec2 off = fc * d * uCA / uResolution;
+      vec3 col; col.r = texture2D(tDiffuse, vUv+off).r;
+      col.g = texture2D(tDiffuse, vUv).g; col.b = texture2D(tDiffuse, vUv-off).b;
+      col = col * (uGain - uLift) + uLift;
+      col = (col - 0.5) * uContrast + 0.5;
+      float luma = dot(col, vec3(0.2126,0.7152,0.0722));
+      col = mix(vec3(luma), col, uSat);
+      col *= 1.0 - uVignette * smoothstep(0.35, 0.85, d);
+      col += (hash(vUv*uResolution*0.5)-0.5) * uGrain * (0.35+0.65*luma);
+      gl_FragColor = vec4(col, 1.0); }`
+};
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight), 0.4, 0.65, 0.78));
+const filmic = new ShaderPass(FilmicShader);
+composer.addPass(filmic);
+composer.addPass(new OutputPass());
+
+/* ---------- input: smoothed mouse → reveal light + camera parallax ---------- */
+const mouse = { x:0, y:0, tx:0, ty:0, active:false };
+addEventListener('pointermove', e => {
+  mouse.tx = (e.clientX/innerWidth)*2 - 1;
+  mouse.ty = -(e.clientY/innerHeight)*2 + 1;
+  mouse.active = true;
+});
+addEventListener('pointerleave', () => mouse.active = false);
+
+const clock = new THREE.Clock();
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 1/30), t = clock.elapsedTime;
+  mouse.x += (mouse.tx - mouse.x) * 0.07;
+  mouse.y += (mouse.ty - mouse.y) * 0.07;
+
+  // reveal light hovers at the monolith's front plane
+  const touch = !matchMedia('(pointer:fine)').matches;
+  if (touch && !reduced){ // autonomous slow orbit on touch devices
+    mouse.x = Math.sin(t*0.3)*0.8; mouse.y = Math.sin(t*0.19)*0.4; mouse.active = true;
+  }
+  reveal.position.set(mouse.x*3.2, 2.2 + mouse.y*2.2, 1.6);
+  reveal.intensity += (((mouse.active && !reduced) ? 16 : 0) - reveal.intensity) * 0.07;
+
+  // camera parallax (subtle) + breathing
+  const idle = reduced ? 0 : 1;
+  camera.position.x = 0.4 + mouse.x*0.5*idle + Math.sin(t*0.3)*0.05*idle;
+  camera.position.y = 1.9 + mouse.y*0.3*idle + Math.sin(t*0.24+2)*0.04*idle;
+  camera.lookAt(lookTarget);
+
+  mono.rotation.y = t * 0.06 * idle;
+  refl.rotation.y = mono.rotation.y;
+
+  coneMat.uniforms.uOpacity.value = 0.07 + Math.sin(t*0.4)*0.015*idle;
+
+  if (!reduced){
+    for (let i=0;i<N;i++){
+      dpos[i*3+1] += dspd[i]*dt;
+      if (dpos[i*3+1] > 9) dpos[i*3+1] = 0;
+    }
+    dg.attributes.position.needsUpdate = true;
+  }
+
+  filmic.uniforms.uTime.value = reduced ? 1 : t;
+  composer.render();
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  filmic.uniforms.uResolution.value.set(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

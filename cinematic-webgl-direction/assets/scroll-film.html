@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scroll Film — cinematic direction template</title>
+<style>
+  :root { --bg:#0b0e18; --ink:#f2f1ec; --accent:#6c8cff; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html { scroll-behavior:auto; }
+  body { background:var(--bg); color:var(--ink);
+    font-family:Inter,-apple-system,'Helvetica Neue',sans-serif; }
+  #scene { position:fixed; inset:0; z-index:0; }
+
+  /* scroll length: segments × ~150vh (4 segments here) */
+  #scroll-space { height:640vh; }
+
+  /* letterbox bars */
+  .bar { position:fixed; left:0; right:0; height:0; background:#000; z-index:3; }
+  #bar-top { top:0; } #bar-bottom { bottom:0; }
+
+  /* text beats — one per shot, HTML so it's selectable & SEO-visible */
+  .beat { position:fixed; z-index:2; opacity:0; pointer-events:none; max-width:38rem; }
+  .beat .kicker { font-size:11px; letter-spacing:.4em; text-transform:uppercase;
+    color:var(--accent); margin-bottom:14px; }
+  .beat h2 { font-size:clamp(34px,6vw,84px); line-height:1.0; letter-spacing:-.03em; }
+  .beat p  { margin-top:16px; font-size:clamp(14px,1.2vw,17px); line-height:1.6; opacity:.6; }
+  #beat-0 { top:14vh; left:8vw; }
+  #beat-1 { bottom:16vh; left:8vw; }
+  #beat-2 { top:50%; right:8vw; transform:translateY(-50%); text-align:right; }
+  #beat-3 { bottom:16vh; left:8vw; }
+  #beat-4 { top:50%; left:50%; transform:translate(-50%,-50%); text-align:center; }
+  #beat-4 .cta { display:inline-block; margin-top:28px; padding:14px 34px;
+    border:1px solid var(--accent); color:var(--ink); text-decoration:none;
+    font-size:13px; letter-spacing:.25em; text-transform:uppercase; pointer-events:auto; }
+
+  #progress { position:fixed; bottom:0; left:0; height:2px; width:0;
+    background:var(--accent); z-index:4; }
+  .hint { position:fixed; bottom:20px; left:50%; transform:translateX(-50%);
+    font-size:10px; letter-spacing:.35em; text-transform:uppercase; opacity:.35; z-index:2; }
+
+  @media (prefers-reduced-motion: reduce) { .beat { transition:none !important; } }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+<div class="bar" id="bar-top"></div><div class="bar" id="bar-bottom"></div>
+<div id="progress"></div>
+<div class="hint">Scroll</div>
+
+<div class="beat" id="beat-0"><div class="kicker">Introducing</div><h2>The Object</h2></div>
+<div class="beat" id="beat-1"><div class="kicker">01 — Form</div><h2>Carved from<br>one idea.</h2><p>Replace this copy per project. One thought per beat.</p></div>
+<div class="beat" id="beat-2"><div class="kicker">02 — Motion</div><h2>Every angle,<br>considered.</h2></div>
+<div class="beat" id="beat-3"><div class="kicker">03 — Detail</div><h2>Closer.</h2><p>Detail shots earn narrow FOV.</p></div>
+<div class="beat" id="beat-4"><div class="kicker">Now</div><h2>See it whole.</h2><a class="cta" href="#">Enter</a></div>
+
+<div id="scroll-space"></div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- renderer / scene ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.getElementById('scene').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const BG = 0x0b0e18;
+scene.background = new THREE.Color(BG);
+scene.fog = new THREE.FogExp2(BG, 0.05);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 100);
+
+/* ---------- lights: fill / key / rim ---------- */
+scene.add(new THREE.HemisphereLight(0x2a2f45, 0x0a0a12, 0.35));
+const key = new THREE.DirectionalLight(0xffe0b8, 2.0); key.position.set(4,6,3); scene.add(key);
+const rim = new THREE.DirectionalLight(0x6c8cff, 3.0); rim.position.set(-3,2,-6); scene.add(rim);
+
+/* ---------- the hero: faceted obelisk + emissive core ---------- */
+const hero = new THREE.Group();
+const body = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.55, 0.85, 3.2, 6, 1),
+  new THREE.MeshStandardMaterial({ color:0x11141f, roughness:0.35, metalness:0.7,
+    flatShading:true, emissive:0x1a2244, emissiveIntensity:0.35 })
+);
+hero.add(body);
+const core = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.06, 0.06, 3.4, 6),
+  new THREE.MeshBasicMaterial({ color:0x9db4ff })
+);
+core.position.x = 0.62; hero.add(core);
+hero.position.y = 1.4; scene.add(hero);
+
+// floor: matte + fake contact shadow
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(200,200),
+  new THREE.MeshStandardMaterial({ color:0x0d1020, roughness:0.95 }));
+floor.rotation.x = -Math.PI/2; scene.add(floor);
+const shadowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), r = g.createRadialGradient(128,128,10,128,128,128);
+  r.addColorStop(0,'rgba(0,0,0,.55)'); r.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0,0,256,256); return new THREE.CanvasTexture(c); })();
+const blob = new THREE.Mesh(new THREE.PlaneGeometry(4,4),
+  new THREE.MeshBasicMaterial({ map:shadowTex, transparent:true, depthWrite:false }));
+blob.rotation.x = -Math.PI/2; blob.position.y = 0.01; scene.add(blob);
+
+// dust
+const N = 220, dpos = new Float32Array(N*3), dspd = new Float32Array(N);
+for (let i=0;i<N;i++){ dpos.set([(Math.random()-.5)*26, Math.random()*10, (Math.random()-.5)*26], i*3);
+  dspd[i] = 0.1 + Math.random()*0.3; }
+const dg = new THREE.BufferGeometry();
+dg.setAttribute('position', new THREE.BufferAttribute(dpos,3));
+scene.add(new THREE.Points(dg, new THREE.PointsMaterial({ color:0x8fa3ff, size:0.035,
+  transparent:true, opacity:0.5, blending:THREE.AdditiveBlending, depthWrite:false })));
+
+/* ---------- post: bloom + merged FilmicPass ---------- */
+const FilmicShader = {
+  uniforms: { tDiffuse:{value:null}, uTime:{value:0}, uGrain:{value:0.055},
+    uVignette:{value:0.35}, uCA:{value:1.2}, uSat:{value:0.92}, uContrast:{value:1.06},
+    uLift:{value:new THREE.Vector3(0.010,0.010,0.020)},
+    uGain:{value:new THREE.Vector3(1.0,0.99,0.97)},
+    uResolution:{value:new THREE.Vector2(innerWidth,innerHeight)} },
+  vertexShader:`varying vec2 vUv; void main(){ vUv=uv;
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform sampler2D tDiffuse; uniform float uTime,uGrain,uVignette,uCA,uSat,uContrast;
+    uniform vec3 uLift,uGain; uniform vec2 uResolution; varying vec2 vUv;
+    float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7))+uTime*43.7)*43758.5453); }
+    void main(){
+      vec2 fc = vUv - 0.5; float d = length(fc);
+      vec2 off = fc * d * uCA / uResolution;
+      vec3 col; col.r = texture2D(tDiffuse, vUv+off).r;
+      col.g = texture2D(tDiffuse, vUv).g; col.b = texture2D(tDiffuse, vUv-off).b;
+      col = col * (uGain - uLift) + uLift;
+      col = (col - 0.5) * uContrast + 0.5;
+      float luma = dot(col, vec3(0.2126,0.7152,0.0722));
+      col = mix(vec3(luma), col, uSat);
+      col *= 1.0 - uVignette * smoothstep(0.35, 0.85, d);
+      col += (hash(vUv*uResolution*0.5)-0.5) * uGrain * (0.35+0.65*luma);
+      gl_FragColor = vec4(col, 1.0); }`
+};
+const composer = new EffectComposer(renderer);
+composer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+composer.addPass(new RenderPass(scene, camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight), 0.35, 0.6, 0.8));
+const filmic = new ShaderPass(FilmicShader);
+composer.addPass(filmic);
+composer.addPass(new OutputPass());
+
+/* ---------- screenplay ---------- */
+const easeInOut2 = t => t < .5 ? 2*t*t : 1 - (-2*t+2)**2/2;
+const easeInOut3 = t => t < .5 ? 4*t**3 : 1 - (-2*t+2)**3/2;
+const easeOut3   = t => 1 - (1-t)**3;
+
+// pos, look, fov, weight, ease, letterbox during segment INTO this shot
+const SHOTS = [
+  { pos:[0,2.4,14],   look:[0,1.4,0], fov:62, w:1.0, ease:easeInOut2, lb:1 },
+  { pos:[0,1.6,7.5],  look:[0,1.4,0], fov:52, w:1.1, ease:easeInOut3, lb:1 },
+  { pos:[4.4,0.7,4.2],look:[0,1.5,0], fov:42, w:1.4, ease:easeInOut2, lb:1 },
+  { pos:[1.15,2.3,2.0],look:[0.5,2.4,0], fov:28, w:1.0, ease:easeOut3, lb:0 },
+  { pos:[0,3.2,15],   look:[0,1.6,0], fov:56, w:1.8, ease:easeInOut3, lb:1 },
+];
+const totalW = SHOTS.slice(1).reduce((s,sh)=>s+sh.w,0);
+
+function evalTimeline(p){
+  let acc = 0;
+  for (let i=1;i<SHOTS.length;i++){
+    const segW = SHOTS[i].w/totalW;
+    if (p <= acc+segW || i === SHOTS.length-1){
+      const tRaw = THREE.MathUtils.clamp((p-acc)/segW, 0, 1);
+      const t = SHOTS[i].ease(tRaw);
+      const a = SHOTS[i-1], b = SHOTS[i];
+      return { seg:i, t:tRaw,
+        pos: a.pos.map((v,k)=>v+(b.pos[k]-v)*t),
+        look:a.look.map((v,k)=>v+(b.look[k]-v)*t),
+        fov: a.fov+(b.fov-a.fov)*t, lb: b.lb };
+    }
+    acc += segW;
+  }
+}
+
+/* ---------- scroll + beats + letterbox ---------- */
+let raw = 0, smooth = 0;
+addEventListener('scroll', () => {
+  const max = document.body.scrollHeight - innerHeight;
+  raw = max > 0 ? scrollY / max : 0;
+}, { passive:true });
+
+const beats = [...document.querySelectorAll('.beat')];
+const barT = document.getElementById('bar-top'), barB = document.getElementById('bar-bottom');
+const progress = document.getElementById('progress');
+const smoothstep = (a,b,x) => { const t = THREE.MathUtils.clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+let lbCur = 0;
+
+const clock = new THREE.Clock();
+const lookTarget = new THREE.Vector3();
+
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 1/30), time = clock.elapsedTime;
+  smooth += (raw - smooth) * (reduced ? 1 : 0.07);
+
+  const c = evalTimeline(smooth);
+
+  // camera + breathing idle
+  const idle = reduced ? 0 : 1;
+  camera.position.set(
+    c.pos[0] + Math.sin(time*0.35)*0.06*idle,
+    c.pos[1] + Math.sin(time*0.27+2)*0.05*idle,
+    c.pos[2]);
+  camera.fov = c.fov; camera.updateProjectionMatrix();
+  lookTarget.set(c.look[0]+Math.sin(time*0.2)*0.03*idle, c.look[1], c.look[2]);
+  camera.lookAt(lookTarget);
+
+  // hero: slow continuous rotation (linear on the object is fine) + hover
+  hero.rotation.y = time * 0.12 + smooth * 2.4;
+  hero.position.y = 1.4 + Math.sin(time*0.6)*0.05*idle;
+
+  // dust drift
+  if (!reduced){
+    for (let i=0;i<N;i++){
+      dpos[i*3+1] += dspd[i]*dt;
+      if (dpos[i*3+1] > 10) dpos[i*3+1] = 0;
+    }
+    dg.attributes.position.needsUpdate = true;
+  }
+
+  // beats: shot i owns beat i; local visibility window
+  beats.forEach((el,i)=>{
+    let a = 0;
+    if (i === 0)      a = 1 - smoothstep(0.0, 0.10, smooth);
+    else if (i === c.seg) a = smoothstep(0.08,0.32,c.t) * (1 - smoothstep(0.78,0.97,c.t));
+    if (i === beats.length-1 && smooth > 0.985) a = 1;   // hold final CTA
+    el.style.opacity = a;
+    const base = el.id === 'beat-2' ? 'translateY(-50%)'
+               : el.id === 'beat-4' ? 'translate(-50%,-50%)' : '';
+    el.style.transform = `${base} translateY(${(1-a)*22}px)`;
+  });
+
+  // letterbox: target from current segment, lerped
+  const lbTarget = (reduced ? 0 : c.lb) * 0.10;
+  lbCur += (lbTarget - lbCur) * 0.06;
+  barT.style.height = barB.style.height = (lbCur*100) + 'vh';
+
+  progress.style.width = (smooth*100) + '%';
+  filmic.uniforms.uTime.value = reduced ? 1 : time;
+  composer.render();
+}
+frame();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+  filmic.uniforms.uResolution.value.set(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

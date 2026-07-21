@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Menu Board Renderer — 1920×1080 signage template</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* ============================================================
+     CONFIG LIVES IN THE <script> AT THE BOTTOM (BOARDS array).
+     Keys: ←/→ switch boards · E = export mode (hides UI chrome)
+     Export: Chrome DevTools → device size 1920×1080 → screenshot
+     ============================================================ */
+  :root {
+    --accent:#ff2a1f;
+    --ink:#f5f3ee;
+    --font-display:'Anton', Impact, sans-serif;
+    --font-body:'Oswald', 'Arial Narrow', sans-serif;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#17181c; overflow:hidden;
+    font-family:var(--font-body); color:var(--ink); }
+
+  /* ---- fixed 1920×1080 stage, auto-scaled to fit window ---- */
+  #stage-wrap { position:fixed; inset:0; display:grid; place-items:center; }
+  #stage { width:1920px; height:1080px; position:relative; overflow:hidden;
+    transform-origin:center center; }
+
+  /* ---- themes (background + title color per category) ---- */
+  #stage.theme-meat   { background:radial-gradient(120% 120% at 30% 20%, #1a2138 0%, #101423 60%); }
+  #stage.theme-meat    .board-title { color:var(--accent); }
+  #stage.theme-veggie { background:radial-gradient(120% 120% at 30% 20%, #127a63 0%, #0e5c4f 60%); }
+  #stage.theme-veggie  .board-title { color:var(--ink); }
+  #stage.theme-drinks { background:radial-gradient(120% 120% at 30% 20%, #141416 0%, #0a0a0c 60%); }
+  #stage.theme-drinks  .board-title { color:var(--accent); }
+  #stage.theme-dessert{ background:radial-gradient(120% 120% at 30% 20%, #4a1540 0%, #3a1030 60%); }
+  #stage.theme-dessert .board-title { color:var(--ink); }
+
+  /* ---- layout ---- */
+  .safe { position:absolute; inset:60px; }
+  .logo { position:absolute; top:0; left:0; height:78px; display:flex;
+    align-items:center; gap:16px; }
+  .logo .roundel { width:78px; height:78px; border:4px solid var(--ink);
+    border-radius:50%; display:grid; place-items:center;
+    font-family:var(--font-display); font-size:22px; letter-spacing:.06em; }
+  .board-title { position:absolute; top:96px; left:0; right:44%;
+    font-family:var(--font-display); font-size:196px; line-height:.9;
+    text-transform:uppercase; letter-spacing:-.015em; }
+
+  .table-zone { position:absolute; top:420px; left:0; width:56%;
+    display:flex; gap:80px; }
+  .price-col { flex:1; }
+  .row { display:flex; align-items:baseline; gap:24px;
+    font-size:40px; font-weight:600; text-transform:uppercase;
+    letter-spacing:.02em; padding:9px 0; }
+  .row .name { white-space:nowrap; }
+  .row .name .sub { font-weight:500; opacity:.65; }
+  .row .gap { flex:1; }
+  .row .price { font-variant-numeric:tabular-nums; font-weight:700;
+    display:flex; align-items:baseline; gap:14px; }
+  .star { color:var(--accent); font-size:34px; transform:translateY(-2px); }
+  .footnote { margin-top:22px; font-size:27px; font-weight:500; opacity:.72;
+    text-transform:none; }
+  .options { margin-top:30px; font-size:32px; font-weight:600;
+    text-transform:uppercase; letter-spacing:.04em; }
+  .options b { color:var(--accent); font-weight:700; }
+
+  .tagline { position:absolute; left:0; bottom:0; }
+  .tagline .rule { width:84px; height:4px; background:var(--accent);
+    margin-bottom:22px; }
+  .tagline .l { font-family:var(--font-display); font-size:48px;
+    line-height:1.12; text-transform:uppercase; letter-spacing:.01em; }
+  .tagline .l:last-child { color:var(--accent); }
+
+  .claim { position:absolute; right:0; bottom:0; font-family:var(--font-display);
+    font-size:33px; text-transform:uppercase; letter-spacing:.04em; }
+
+  /* character / food image slot — bleeds to right & bottom of the FULL stage */
+  .figure { position:absolute; right:0; bottom:0; top:120px; width:44%;
+    display:flex; align-items:flex-end; justify-content:center;
+    pointer-events:none; }
+  .figure img { max-width:100%; max-height:100%; object-fit:contain;
+    object-position:bottom center; }
+  /* placeholder silhouette shown until you drop a real image in */
+  .figure .placeholder { width:78%; height:88%;
+    border:3px dashed rgba(245,243,238,.25); border-radius:8px;
+    display:grid; place-items:center; text-align:center; padding:40px;
+    font-size:26px; line-height:1.6; opacity:.55; text-transform:uppercase;
+    letter-spacing:.08em; }
+
+  .legal { position:absolute; bottom:14px; left:60px; right:60px;
+    font-size:23px; opacity:.5; }
+
+  /* ---- UI chrome (hidden in export mode) ---- */
+  #hud { position:fixed; left:16px; bottom:16px; z-index:5; font-size:13px;
+    background:rgba(0,0,0,.65); padding:10px 16px; border-radius:6px;
+    line-height:1.8; }
+  #hud b { color:var(--accent); }
+  body.export #hud { display:none; }
+</style>
+</head>
+<body>
+<div id="stage-wrap"><div id="stage"><div class="safe" id="safe"></div></div></div>
+<div id="hud"><b>←/→</b> Board wechseln · <b>E</b> Export-Modus · Screenshot bei 1920×1080 = fertiges Signage-PNG</div>
+
+<script>
+/* ================= CONFIG — edit per client ================= */
+const BRAND = {
+  logoText: 'B',                       // roundel letter; swap .logo HTML for a real SVG logo
+  brandName: 'BRAND',
+  claim: 'BRANDPROOF. FÜR ALLE.',      // constant across all boards
+  legal: 'Zusatzstoffe & Allergene: siehe Aushang oder fragt unser Team. Alle Preise in € inkl. MwSt.',
+};
+
+const BOARDS = [
+  {
+    theme: 'meat',
+    title: 'CHICKEN & BEEF',
+    columns: [
+      { rows: [
+        { name:'Signature Beef Kebab',  price:'11,90', star:true  },
+        { name:'Signature Beef Dürüm',  price:'12,90' },
+        { name:'Signature Beef Bowl',   price:'18,90' },
+      ]},
+      { rows: [
+        { name:'Classic Chicken Kebab', price:'8,90' },
+        { name:'Classic Chicken Dürüm', price:'9,90' },
+        { name:'Classic Chicken Bowl',  price:'15,90', star:true },
+      ]},
+    ],
+    footnote: '*extra Fleisch 3,- / nur Fleisch 2,-',
+    options: { label:'Sauce', list:'Bullit, Knobi, Kräuter, Scharf' },
+    tagline: ['Slow grilled.', 'Full flavour.'],
+    image: '',                          // path to character/food PNG; empty = placeholder
+    imageHint: 'Food-Hero oder Persona\n(Prompt: references/character-prompts.md)',
+  },
+  {
+    theme: 'veggie',
+    title: 'VEGGIE & SNACKS',
+    columns: [
+      { rows: [
+        { name:'Veggie Kebab', price:'8,90' },
+        { name:'Veggie Dürüm', price:'9,90',  star:true },
+        { name:'Veggie Bowl',  price:'15,90', star:true },
+      ]},
+      { rows: [
+        { name:'Crunchy Fries', sub:'mit Ketchup oder Mayo', price:'3,90' },
+      ]},
+    ],
+    tagline: ['Fresh food.', 'Homemade daily.'],
+    image: '',
+    imageHint: 'Die zwei Großmütter\nmit Dürüm (Teal-Backdrop)',
+  },
+  {
+    theme: 'drinks',
+    title: 'GETRÄNKE',
+    columns: [
+      { rows: [
+        { name:'Softdrinks Fritz', sub:'diverse Sorten',    price:'3,50' },
+        { name:'Ayran',            sub:'fresh & homemade',  price:'2,90', star:true },
+        { name:'Wasser',           sub:'still oder Sprudel',price:'2,60' },
+        { name:'Çay',              sub:'Turkish tea',       price:'2,00' },
+      ]},
+    ],
+    tagline: ['Real taste.', 'No bullshit.'],
+    image: '',
+    imageHint: 'Der Çay-Großvater\n(Schwarz-Backdrop)',
+  },
+  {
+    theme: 'dessert',
+    title: 'SÜSSES',
+    columns: [
+      { rows: [
+        { name:'Baklava',       sub:'hausgemacht', price:'4,50', star:true },
+        { name:'Sütlaç',        sub:'Milchreis',   price:'3,90' },
+        { name:'Künefe',        sub:'warm serviert', price:'6,90' },
+      ]},
+    ],
+    tagline: ['Handmade.', 'Kein Industriezeug.'],
+    image: '',
+    imageHint: 'Kid-Persona mit Baklava\n(Aubergine-Backdrop)',
+  },
+];
+/* ============================================================ */
+
+const stage = document.getElementById('stage');
+const safe  = document.getElementById('safe');
+let idx = 0;
+
+function esc(s){ const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function render(){
+  const b = BOARDS[idx];
+  stage.className = 'theme-' + b.theme;
+
+  const cols = b.columns.map(col => `
+    <div class="price-col">
+      ${col.rows.map(r => `
+        <div class="row">
+          <span class="name">${esc(r.name)}${r.sub ? ` <span class="sub">– ${esc(r.sub)}</span>` : ''}</span>
+          <span class="gap"></span>
+          <span class="price">${r.star ? '<span class="star">★</span>' : ''}${esc(r.price)}</span>
+        </div>`).join('')}
+    </div>`).join('');
+
+  safe.innerHTML = `
+    <div class="logo"><div class="roundel">${esc(BRAND.logoText)}</div></div>
+    <h1 class="board-title">${esc(b.title)}</h1>
+    <div class="table-zone">${cols}</div>
+    ${b.footnote ? `<div class="footnote" style="position:absolute; top:${420 + maxRows(b)*58 + 40}px; left:0;">${esc(b.footnote)}</div>` : ''}
+    ${b.options ? `<div class="options" style="position:absolute; top:${420 + maxRows(b)*58 + (b.footnote?100:40)}px; left:0;"><b>${esc(b.options.label)}:</b> ${esc(b.options.list)}</div>` : ''}
+    <div class="tagline">
+      <div class="rule"></div>
+      ${b.tagline.map(l => `<div class="l">${esc(l)}</div>`).join('')}
+    </div>
+    <div class="claim">${esc(BRAND.claim)}</div>
+    <div class="figure">
+      ${b.image
+        ? `<img src="${esc(b.image)}" alt="">`
+        : `<div class="placeholder">${esc(b.imageHint || 'Bild-Slot').replace(/\n/g,'<br>')}</div>`}
+    </div>`;
+  // legal pointer sits on the stage, outside .safe bottom padding
+  let legal = stage.querySelector('.legal');
+  if (!legal){ legal = document.createElement('div'); legal.className = 'legal'; stage.appendChild(legal); }
+  legal.textContent = BRAND.legal;
+}
+function maxRows(b){ return Math.max(...b.columns.map(c => c.rows.length)); }
+
+/* fit 1920×1080 stage into the window */
+function fit(){
+  const s = Math.min(innerWidth/1920, innerHeight/1080);
+  stage.style.transform = `scale(${document.body.classList.contains('export') ? 1 : s})`;
+}
+addEventListener('resize', fit);
+
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight'){ idx = (idx+1) % BOARDS.length; render(); }
+  if (e.key === 'ArrowLeft'){ idx = (idx-1+BOARDS.length) % BOARDS.length; render(); }
+  if (e.key.toLowerCase() === 'e'){ document.body.classList.toggle('export'); fit(); }
+});
+
+render(); fit();
+</script>
+</body>
+</html>
